@@ -60,29 +60,64 @@ jobs:
           fi
 
           python3 - << 'EOF'
-          import os, math
-          from PIL import Image, ImageDraw
+          import os, struct, zlib, math
 
-          size = 512
-          img = Image.new("RGBA", (size, size), (14, 17, 23, 255))
-          draw = ImageDraw.Draw(img)
+          def write_png(path, width, height, pixels):
+              def chunk(tag, data):
+                  return struct.pack("!I", len(data)) + tag + data + struct.pack("!I", zlib.crc32(tag + data) & 0xffffffff)
 
-          # Subtle rounded accent ring
-          pad = 44
-          draw.rounded_rectangle([pad, pad, size - pad, size - pad], radius=110, outline=(16, 185, 129, 255), width=10)
+              raw = bytearray()
+              for y in range(height):
+                  raw.append(0)
+                  row_start = y * width * 4
+                  raw.extend(pixels[row_start:row_start + width * 4])
 
-          # Smile curve (Amazon-style curved smile in emerald/amber)
-          pts = []
-          for deg in range(25, 156):
-              rad = math.radians(deg)
-              x = 256 + 138 * math.cos(rad)
-              y = 195 + 115 * math.sin(rad)
-              pts.append((x, y))
-          draw.line(pts, fill=(245, 158, 11, 255), width=24, joint="curve")
+              ihdr = struct.pack("!IIBBBBB", width, height, 8, 6, 0, 0, 0)
+              idat = zlib.compress(bytes(raw), level=6)
+              png_bytes = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", idat) + chunk(b"IEND", b"")
+              with open(path, "wb") as f:
+                  f.write(png_bytes)
 
-          # Arrowhead at right end of smile
-          ax, ay = pts[-1]
-          draw.polygon([(ax + 18, ay - 6), (ax - 14, ay - 22), (ax - 4, ay + 14)], fill=(16, 185, 129, 255))
+          def render_icon(size):
+              buf = bytearray(size * size * 4)
+              def set_px(x, y, rgba):
+                  ix, iy = int(round(x)), int(round(y))
+                  if 0 <= ix < size and 0 <= iy < size:
+                      idx = (iy * size + ix) * 4
+                      buf[idx:idx+4] = bytes(rgba)
+
+              def draw_disc(cx, cy, r, rgba):
+                  r2 = r * r
+                  min_x, max_x = max(0, int(cx - r - 1)), min(size - 1, int(cx + r + 1))
+                  min_y, max_y = max(0, int(cy - r - 1)), min(size - 1, int(cy + r + 1))
+                  for y in range(min_y, max_y + 1):
+                      dy = y - cy
+                      for x in range(min_x, max_x + 1):
+                          dx = x - cx
+                          if dx*dx + dy*dy <= r2:
+                              set_px(x, y, rgba)
+
+              # Fill background (#0E1117)
+              for i in range(0, len(buf), 4):
+                  buf[i:i+4] = bytes((14, 17, 23, 255))
+
+              # Draw curved smile arc in amber (#F59E0B) with emerald tip (#10B981)
+              cx = size * 0.50
+              cy = size * 0.36
+              rx = size * 0.30
+              ry = size * 0.24
+              brush_r = max(2.0, size * 0.032)
+
+              steps = max(80, size * 2)
+              for s in range(steps + 1):
+                  t = s / steps
+                  angle = math.radians(22.0 + t * 136.0)
+                  px = cx + rx * math.cos(angle)
+                  py = cy + ry * math.sin(angle)
+                  col = (16, 185, 129, 255) if t > 0.85 else (245, 158, 11, 255)
+                  draw_disc(px, py, brush_r, col)
+
+              return bytes(buf)
 
           res_root = os.path.join(os.environ["BUILD_DIR"], "app", "src", "main", "res")
           sizes = {
@@ -95,7 +130,7 @@ jobs:
           for folder, px in sizes.items():
               out_dir = os.path.join(res_root, folder)
               os.makedirs(out_dir, exist_ok=True)
-              img.resize((px, px), Image.Resampling.LANCZOS).save(os.path.join(out_dir, "ic_launcher.png"))
+              write_png(os.path.join(out_dir, "ic_launcher.png"), px, px, render_icon(px))
           EOF
 
           cd "$BUILD_DIR"
