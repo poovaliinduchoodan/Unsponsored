@@ -43,6 +43,7 @@ public class MainActivity extends Activity {
             s.setDatabaseEnabled(true);
             s.setUseWideViewPort(true);
             s.setLoadWithOverviewMode(true);
+            s.setSupportMultipleWindows(false);
             s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
             s.setUserAgentString(s.getUserAgentString().replace("; wv", ""));
 
@@ -114,15 +115,29 @@ public class MainActivity extends Activity {
     }
 
     private boolean handleUrl(String url) {
+        if (url == null || url.isEmpty()) return false;
+        if (url.startsWith("intent://")) {
+            try {
+                Intent intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
+                String fallback = intent.getStringExtra("browser_fallback_url");
+                if (fallback != null && !fallback.isEmpty()) {
+                    webView.loadUrl(fallback);
+                    return true;
+                }
+            } catch (Exception ignored) {}
+            return true;
+        }
         if (url.startsWith("http://") || url.startsWith("https://")) {
-            if (url.contains("amazon.in") || url.contains("amzn.") || url.contains("pricehistory")) {
+            // Keep Amazon, Amazon short links, and price history inside WebView so clicking items always opens smoothly
+            if (url.contains("amazon.in") || url.contains("amzn.in") || url.contains("amzn.to") || url.contains("pricehistoryapp.com")) {
                 return false;
             }
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            } catch (Exception ignored) {}
+            return true;
         }
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-        } catch (Exception ignored) {}
-        return true;
+        return false;
     }
 
     private LinearLayout.LayoutParams makeBoxParams() {
@@ -219,16 +234,17 @@ public class MainActivity extends Activity {
         String js = "(function(){" +
                 "var old = document.getElementById('unsp-deals');" +
                 "if(old){ old.remove(); return; }" +
-                "var q = encodeURIComponent((document.querySelector('input[name=\"k\"], #nav-search-keywords')||{value:'deals'}).value || 'deals');" +
+                "var qRaw = (document.querySelector('input[name=\"k\"], #nav-search-keywords')||{value:''}).value.trim();" +
+                "var q = encodeURIComponent(qRaw || 'clearance');" +
                 "var box = document.createElement('div');" +
                 "box.id = 'unsp-deals';" +
                 "box.style.cssText = 'position:fixed;bottom:10px;left:10px;right:10px;z-index:999999;background:#16161E;color:#fff;padding:16px;border-radius:18px;border:1px solid #333;font-family:sans-serif;box-shadow:0 10px 30px #000';" +
-                "box.innerHTML = '<div style=\"display:flex;justify-content:space-between;margin-bottom:10px;font-weight:800\"><span>Deals & Lowest Price Shortcuts</span><span onclick=\"this.parentNode.parentNode.remove()\">✕</span></div>'" +
+                "box.innerHTML = '<div style=\"display:flex;justify-content:space-between;margin-bottom:10px;font-weight:800\"><span>Genuine Deals (Refurbished / Clearance)</span><span onclick=\"this.parentNode.parentNode.remove()\">✕</span></div>'" +
                 "+ '<div style=\"display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px\">'" +
-                "+ '<a href=\"https://www.amazon.in/deals\" style=\"background:#E11D48;color:#fff;padding:10px;border-radius:10px;text-decoration:none;text-align:center;font-weight:700\">⚡ Today\\'s Deals</a>'" +
-                "+ '<a href=\"https://www.amazon.in/s?k=' + q + '&s=price-asc-rank\" style=\"background:#2563EB;color:#fff;padding:10px;border-radius:10px;text-decoration:none;text-align:center;font-weight:700\">💰 Search Low → High</a>'" +
-                "+ '<a href=\"https://www.amazon.in/s?k=' + q + '&pct-off=50-90&s=price-asc-rank\" style=\"background:#059669;color:#fff;padding:10px;border-radius:10px;text-decoration:none;text-align:center;font-weight:700\">🏷️ 50%+ Off Filtered</a>'" +
-                "+ '<a href=\"https://www.amazon.in/s?k=' + q + '&pct-off=70-90&s=price-asc-rank\" style=\"background:#D97706;color:#fff;padding:10px;border-radius:10px;text-decoration:none;text-align:center;font-weight:700\">🔥 70%+ Off Filtered</a>'" +
+                "+ '<a href=\"https://www.amazon.in/s?k=' + q + '+renewed&s=price-asc-rank\" style=\"background:#059669;color:#fff;padding:10px;border-radius:10px;text-decoration:none;text-align:center;font-weight:700\">♻️ Renewed / Refurb</a>'" +
+                "+ '<a href=\"https://www.amazon.in/s?k=' + q + '+clearance&s=price-asc-rank\" style=\"background:#E11D48;color:#fff;padding:10px;border-radius:10px;text-decoration:none;text-align:center;font-weight:700\">🏷️ Clearance Low→High</a>'" +
+                "+ '<a href=\"https://www.amazon.in/s?k=' + q + '+open+box&s=price-asc-rank\" style=\"background:#2563EB;color:#fff;padding:10px;border-radius:10px;text-decoration:none;text-align:center;font-weight:700\">📦 Open-Box / Outlet</a>'" +
+                "+ '<a href=\"https://www.amazon.in/deals\" style=\"background:#D97706;color:#fff;padding:10px;border-radius:10px;text-decoration:none;text-align:center;font-weight:700\">⚡ Today\\'s Deals</a>'" +
                 "+ '</div>';" +
                 "document.body.appendChild(box);" +
                 "})();";
@@ -251,6 +267,20 @@ public class MainActivity extends Activity {
 
     private void injectPriceTools() {
         String js = "(function(){" +
+                // 1. Compact price history & tracker strip on list cards with an ASIN
+                "document.querySelectorAll('[data-asin]').forEach(function(card){" +
+                "  var asin = (card.getAttribute('data-asin') || '').trim();" +
+                "  if(!/^[A-Z0-9]{10}$/i.test(asin)) return;" +
+                "  if(card.querySelector('.unsp-mini-hist')) return;" +
+                "  var mini = document.createElement('div');" +
+                "  mini.className = 'unsp-mini-hist';" +
+                "  mini.style.cssText = 'margin:6px 0;padding:6px 8px;background:#111318;border-radius:8px;display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#E5E7EB';" +
+                "  mini.innerHTML = '<span>📉 ASIN: ' + asin.toUpperCase() + '</span>'" +
+                "    + '<a href=\"https://pricehistoryapp.com/product/' + asin.toUpperCase() + '\" style=\"color:#34D399;text-decoration:none;font-weight:700\">History & Min →</a>';" +
+                "  card.appendChild(mini);" +
+                "});" +
+
+                // 2. Full price history graph & tools inside product pages
                 "var m = window.location.pathname.match(/\\/(?:dp|gp\\/product)\\/([A-Z0-9]{10})/i);" +
                 "if(m && !document.getElementById('unsp-tracker')){" +
                 "  var asin = m[1].toUpperCase();" +
@@ -260,11 +290,11 @@ public class MainActivity extends Activity {
                 "    wrap.id = 'unsp-tracker';" +
                 "    wrap.style.cssText = 'margin:12px 0;padding:12px;background:#111318;border:1px solid #2A2E39;border-radius:14px;color:#fff;font-family:sans-serif';" +
                 "    wrap.innerHTML = '<div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:12px;font-weight:800\">'" +
-                "      + '<span>📉 PRICE HISTORY (' + asin + ')</span>'" +
+                "      + '<span>📉 FULL PRICE HISTORY (' + asin + ')</span>'" +
                 "      + '<a href=\"https://www.amazon.in/gp/offer-listing/' + asin + '\" style=\"color:#34D399;text-decoration:none\">All Sellers →</a></div>'" +
                 "      + '<img src=\"https://graph.keepa.com/pricehistory.png?asin=' + asin + '&domain=in&salesrank=0&amazon=1&new=1&range=180&width=600&height=240\" style=\"width:100%;border-radius:8px;background:#fff\" onerror=\"this.style.display=\\'none\\'\"/>'" +
                 "      + '<div style=\"display:flex;gap:8px;margin-top:8px;font-size:11px\">'" +
-                "      + '<a href=\"https://pricehistoryapp.com/product/' + asin + '\" style=\"flex:1;text-align:center;background:#1F2937;color:#fff;padding:8px;border-radius:8px;text-decoration:none\">PriceHistory</a>'" +
+                "      + '<a href=\"https://pricehistoryapp.com/product/' + asin + '\" style=\"flex:1;text-align:center;background:#1F2937;color:#fff;padding:8px;border-radius:8px;text-decoration:none\">PriceHistory Chart</a>'" +
                 "      + '<a href=\"https://www.amazon.in/s?k=' + encodeURIComponent((document.querySelector('#productTitle, #title')||{innerText:''}).innerText.trim().split(' ').slice(0,5).join(' ')) + '&s=price-asc-rank\" style=\"flex:1;text-align:center;background:#7C3AED;color:#fff;padding:8px;border-radius:8px;text-decoration:none\">Similar Low→High</a>'" +
                 "      + '</div>';" +
                 "    target.parentNode.insertBefore(wrap, target.nextSibling);" +
@@ -279,4 +309,4 @@ public class MainActivity extends Activity {
         if (webView != null && webView.canGoBack()) webView.goBack();
         else super.onBackPressed();
     }
-}
+                }
