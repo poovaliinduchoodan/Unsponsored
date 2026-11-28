@@ -8,14 +8,17 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 public class MainActivity extends Activity {
@@ -25,81 +28,114 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        try {
+            LinearLayout root = new LinearLayout(this);
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setBackgroundColor(Color.parseColor("#0B0B0F"));
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#0B0B0F"));
+            webView = new WebView(this);
+            root.addView(webView, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        webView = new WebView(this);
-        LinearLayout.LayoutParams webParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        webView.setLayoutParams(webParams);
+            WebSettings s = webView.getSettings();
+            s.setJavaScriptEnabled(true);
+            s.setDomStorageEnabled(true);
+            s.setDatabaseEnabled(true);
+            s.setUseWideViewPort(true);
+            s.setLoadWithOverviewMode(true);
+            s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+            s.setUserAgentString(s.getUserAgentString().replace("; wv", ""));
 
-        WebSettings s = webView.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setDatabaseEnabled(true);
-        s.setUseWideViewPort(true);
-        s.setLoadWithOverviewMode(true);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-        CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
+            try {
+                CookieManager.getInstance().setAcceptCookie(true);
+                CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
+            } catch (Throwable ignored) {}
 
-        webView.setWebChromeClient(new WebChromeClient());
-        webView.setWebViewClient(new WebViewClient() {
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                super.onPageFinished(view, url);
-                injectPowerTools();
-            }
-
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                if (url.startsWith("http://") || url.startsWith("https://")) {
-                    if (url.contains("amazon.in") || url.contains("amzn.") || url.contains("google.com") || url.contains("lens.google")) {
-                        return false;
-                    }
+            webView.setWebChromeClient(new WebChromeClient());
+            webView.setWebViewClient(new WebViewClient() {
+                @Override
+                public void onPageFinished(WebView view, String url) {
+                    super.onPageFinished(view, url);
+                    injectPowerTools();
                 }
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-                } catch (Exception ignored) {}
-                return true;
+
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                    return handleUrl(request.getUrl().toString());
+                }
+
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                    return handleUrl(url);
+                }
+            });
+
+            LinearLayout bar = new LinearLayout(this);
+            bar.setOrientation(LinearLayout.HORIZONTAL);
+            bar.setGravity(Gravity.CENTER_VERTICAL);
+            bar.setPadding(16, 12, 16, 16);
+            bar.setBackgroundColor(Color.parseColor("#13131A"));
+
+            minInput = makePriceBox("₹ Min");
+            maxInput = makePriceBox("₹ Max");
+
+            Button goBtn = makePill("Go", "#10B981");
+            goBtn.setOnClickListener(v -> applyPriceBracket());
+
+            Button sortBtn = makePill("⇅ Low", "#2563EB");
+            sortBtn.setOnClickListener(v -> runTrueLowSort());
+
+            Button dealsBtn = makePill("Deals", "#E11D48");
+            dealsBtn.setOnClickListener(v -> openClearanceMenu());
+
+            Button simBtn = makePill("Similar", "#7C3AED");
+            simBtn.setOnClickListener(v -> findSimilarItems());
+
+            bar.addView(minInput, makeBoxParams());
+            bar.addView(maxInput, makeBoxParams());
+            bar.addView(goBtn, makePillParams());
+            bar.addView(sortBtn, makePillParams());
+            bar.addView(dealsBtn, makePillParams());
+            bar.addView(simBtn, makePillParams());
+
+            root.addView(bar, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            setContentView(root);
+            webView.loadUrl("https://www.amazon.in");
+        } catch (Throwable t) {
+            TextView err = new TextView(this);
+            err.setTextColor(Color.WHITE);
+            err.setBackgroundColor(Color.BLACK);
+            err.setPadding(32, 64, 32, 32);
+            err.setText("Startup Error:\n" + t.toString());
+            setContentView(err);
+        }
+    }
+
+    private boolean handleUrl(String url) {
+        if (url.startsWith("http://") || url.startsWith("https://")) {
+            if (url.contains("amazon.in") || url.contains("amzn.") || url.contains("google.com") || url.contains("lens.google") || url.contains("pricehistory")) {
+                return false;
             }
-        });
+        }
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception ignored) {}
+        return true;
+    }
 
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(16, 12, 16, 14);
-        bar.setBackgroundColor(Color.parseColor("#13131A"));
+    private LinearLayout.LayoutParams makeBoxParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(4, 0, 4, 0);
+        return lp;
+    }
 
-        minInput = makePriceBox("₹ Min");
-        maxInput = makePriceBox("₹ Max");
-
-        Button goBtn = makePill("Go", "#10B981");
-        goBtn.setOnClickListener(v -> applyPriceBracket());
-
-        Button sortBtn = makePill("⇅ Low", "#2563EB");
-        sortBtn.setOnClickListener(v -> runTrueLowSort());
-
-        Button dealsBtn = makePill("Deals", "#E11D48");
-        dealsBtn.setOnClickListener(v -> openClearanceMenu());
-
-        Button simBtn = makePill("Similar", "#7C3AED");
-        simBtn.setOnClickListener(v -> findSimilarItems());
-
-        bar.addView(minInput);
-        bar.addView(maxInput);
-        bar.addView(goBtn);
-        bar.addView(sortBtn);
-        bar.addView(dealsBtn);
-        bar.addView(simBtn);
-
-        root.addView(webView);
-        root.addView(bar);
-        setContentView(root);
-
-        webView.loadUrl("https://www.amazon.in");
+    private LinearLayout.LayoutParams makePillParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(4, 0, 4, 0);
+        return lp;
     }
 
     private EditText makePriceBox(String hint) {
@@ -115,9 +151,6 @@ public class MainActivity extends Activity {
         bg.setColor(Color.parseColor("#1E1E28"));
         bg.setCornerRadius(20f);
         et.setBackground(bg);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMargins(4, 0, 4, 0);
-        et.setLayoutParams(lp);
         return et;
     }
 
@@ -127,15 +160,13 @@ public class MainActivity extends Activity {
         b.setTextColor(Color.WHITE);
         b.setTextSize(11f);
         b.setAllCaps(false);
+        b.setMinimumWidth(0);
+        b.setMinWidth(0);
         b.setPadding(18, 8, 18, 8);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.parseColor(hexColor));
         bg.setCornerRadius(22f);
         b.setBackground(bg);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(4, 0, 4, 0);
-        b.setLayoutParams(lp);
         return b;
     }
 
@@ -201,7 +232,7 @@ public class MainActivity extends Activity {
                 "var titleEl = document.querySelector('#productTitle, #title');" +
                 "var title = titleEl ? titleEl.innerText.trim().split(' ').slice(1,6).join(' ') : '';" +
                 "if(img && img.src){" +
-                "  window.open('https://lens.google.com/uploadbyurl?url=' + encodeURIComponent(img.src), '_blank');" +
+                "  window.location.href = 'https://lens.google.com/uploadbyurl?url=' + encodeURIComponent(img.src);" +
                 "} else if(title){" +
                 "  window.location.href = 'https://www.amazon.in/s?k=' + encodeURIComponent(title) + '&s=price-asc-rank';" +
                 "} else {" +
@@ -248,7 +279,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (webView.canGoBack()) webView.goBack();
+        if (webView != null && webView.canGoBack()) webView.goBack();
         else super.onBackPressed();
     }
 }
