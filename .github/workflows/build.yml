@@ -40,7 +40,7 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug APK
+      - name: Generate Smile App Icon & Build Debug APK
         run: |
           SETTINGS_FILE=$(find . -name "settings.gradle" | head -n 1)
           BUILD_DIR=$(dirname "$SETTINGS_FILE")
@@ -59,6 +59,45 @@ jobs:
             cp "$MANIFEST_FILE" "$TARGET_MAIN_DIR/AndroidManifest.xml"
           fi
 
+          python3 - << 'EOF'
+          import os, math
+          from PIL import Image, ImageDraw
+
+          size = 512
+          img = Image.new("RGBA", (size, size), (14, 17, 23, 255))
+          draw = ImageDraw.Draw(img)
+
+          # Subtle rounded accent ring
+          pad = 44
+          draw.rounded_rectangle([pad, pad, size - pad, size - pad], radius=110, outline=(16, 185, 129, 255), width=10)
+
+          # Smile curve (Amazon-style curved smile in emerald/amber)
+          pts = []
+          for deg in range(25, 156):
+              rad = math.radians(deg)
+              x = 256 + 138 * math.cos(rad)
+              y = 195 + 115 * math.sin(rad)
+              pts.append((x, y))
+          draw.line(pts, fill=(245, 158, 11, 255), width=24, joint="curve")
+
+          # Arrowhead at right end of smile
+          ax, ay = pts[-1]
+          draw.polygon([(ax + 18, ay - 6), (ax - 14, ay - 22), (ax - 4, ay + 14)], fill=(16, 185, 129, 255))
+
+          res_root = os.path.join(os.environ["BUILD_DIR"], "app", "src", "main", "res")
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          for folder, px in sizes.items():
+              out_dir = os.path.join(res_root, folder)
+              os.makedirs(out_dir, exist_ok=True)
+              img.resize((px, px), Image.Resampling.LANCZOS).save(os.path.join(out_dir, "ic_launcher.png"))
+          EOF
+
           cd "$BUILD_DIR"
           gradle assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/Unsponsored.apk"
@@ -68,4 +107,3 @@ jobs:
         with:
           name: Unsponsored-APK
           path: Unsponsored.apk
-          
