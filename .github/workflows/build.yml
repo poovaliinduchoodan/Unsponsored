@@ -15,10 +15,14 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Create Keystore If Missing
+      - name: Setup Permanent Keystore
         run: |
           mkdir -p ~/.android
-          if [ ! -f ~/.android/debug.keystore ]; then
+          if [ -n "${{ secrets.KEYSTORE_B64 }}" ]; then
+            echo "Using secret KEYSTORE_B64"
+            echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > ~/.android/debug.keystore
+          else
+            echo "Generating new permanent keystore..."
             keytool -genkeypair -v \
               -keystore ~/.android/debug.keystore \
               -storepass android \
@@ -28,13 +32,12 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=Unsponsored,O=Adayalam,C=IN"
+            echo "=== COPY THIS BASE64 INTO SECRET KEYSTORE_B64 ==="
+            base64 -w 0 ~/.android/debug.keystore
+            echo ""
+            echo "=================================================="
           fi
           keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep -E "Alias name|SHA1:"
-
-      - uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: unsponsored-keystore-v2
 
       - uses: gradle/actions/setup-gradle@v4
         with:
