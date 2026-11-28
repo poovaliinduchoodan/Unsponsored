@@ -15,12 +15,7 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: unsponsored-permanent-keystore-v1
-
-      - name: Ensure Permanent Debug Keystore
+      - name: Create Keystore If Missing
         run: |
           mkdir -p ~/.android
           if [ ! -f ~/.android/debug.keystore ]; then
@@ -32,20 +27,24 @@ jobs:
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+              -dname "CN=Unsponsored,O=Adayalam,C=IN"
           fi
+          keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep -E "Alias name|SHA1:"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: unsponsored-keystore-v2
 
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Verify Structure & Build Debug APK
+      - name: Build Debug APK
         run: |
           SETTINGS_FILE=$(find . -name "settings.gradle" | head -n 1)
           BUILD_DIR=$(dirname "$SETTINGS_FILE")
-          echo "Building in: $BUILD_DIR"
 
-          # Ensure MainActivity.java is inside app/src/main/java/com/unsponsored/app/
           MAIN_JAVA=$(find . -name "MainActivity.java" | head -n 1)
           TARGET_JAVA_DIR="$BUILD_DIR/app/src/main/java/com/unsponsored/app"
           mkdir -p "$TARGET_JAVA_DIR"
@@ -53,16 +52,12 @@ jobs:
             cp "$MAIN_JAVA" "$TARGET_JAVA_DIR/MainActivity.java"
           fi
 
-          # Ensure AndroidManifest.xml is inside app/src/main/
           MANIFEST_FILE=$(find . -iname "AndroidManifest.xml" | head -n 1)
           TARGET_MAIN_DIR="$BUILD_DIR/app/src/main"
           mkdir -p "$TARGET_MAIN_DIR"
           if [ -n "$MANIFEST_FILE" ] && [ "$MANIFEST_FILE" != "$TARGET_MAIN_DIR/AndroidManifest.xml" ]; then
             cp "$MANIFEST_FILE" "$TARGET_MAIN_DIR/AndroidManifest.xml"
           fi
-
-          ls -la "$TARGET_JAVA_DIR"
-          ls -la "$TARGET_MAIN_DIR"
 
           cd "$BUILD_DIR"
           gradle assembleDebug
