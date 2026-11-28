@@ -9,20 +9,65 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: unsponsored-permanent-keystore-v1
+
+      - name: Ensure Permanent Debug Keystore
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore ~/.android/debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Build Debug APK
+
+      - name: Verify Structure & Build Debug APK
         run: |
           SETTINGS_FILE=$(find . -name "settings.gradle" | head -n 1)
           BUILD_DIR=$(dirname "$SETTINGS_FILE")
+          echo "Building in: $BUILD_DIR"
+
+          # Ensure MainActivity.java is inside app/src/main/java/com/unsponsored/app/
+          MAIN_JAVA=$(find . -name "MainActivity.java" | head -n 1)
+          TARGET_JAVA_DIR="$BUILD_DIR/app/src/main/java/com/unsponsored/app"
+          mkdir -p "$TARGET_JAVA_DIR"
+          if [ -n "$MAIN_JAVA" ] && [ "$MAIN_JAVA" != "$TARGET_JAVA_DIR/MainActivity.java" ]; then
+            cp "$MAIN_JAVA" "$TARGET_JAVA_DIR/MainActivity.java"
+          fi
+
+          # Ensure AndroidManifest.xml is inside app/src/main/
+          MANIFEST_FILE=$(find . -iname "AndroidManifest.xml" | head -n 1)
+          TARGET_MAIN_DIR="$BUILD_DIR/app/src/main"
+          mkdir -p "$TARGET_MAIN_DIR"
+          if [ -n "$MANIFEST_FILE" ] && [ "$MANIFEST_FILE" != "$TARGET_MAIN_DIR/AndroidManifest.xml" ]; then
+            cp "$MANIFEST_FILE" "$TARGET_MAIN_DIR/AndroidManifest.xml"
+          fi
+
+          ls -la "$TARGET_JAVA_DIR"
+          ls -la "$TARGET_MAIN_DIR"
+
           cd "$BUILD_DIR"
           gradle assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/Unsponsored.apk"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
