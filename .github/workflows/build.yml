@@ -43,7 +43,7 @@ jobs:
       - name: Generate Smile App Icon & Build Debug APK
         run: |
           SETTINGS_FILE=$(find . -name "settings.gradle" | head -n 1)
-          BUILD_DIR=$(dirname "$SETTINGS_FILE")
+          export BUILD_DIR=$(dirname "$SETTINGS_FILE")
 
           MAIN_JAVA=$(find . -name "MainActivity.java" | head -n 1)
           TARGET_JAVA_DIR="$BUILD_DIR/app/src/main/java/com/unsponsored/app"
@@ -97,11 +97,9 @@ jobs:
                           if dx*dx + dy*dy <= r2:
                               set_px(x, y, rgba)
 
-              # Fill background (#0E1117)
               for i in range(0, len(buf), 4):
                   buf[i:i+4] = bytes((14, 17, 23, 255))
 
-              # Draw curved smile arc in amber (#F59E0B) with emerald tip (#10B981)
               cx = size * 0.50
               cy = size * 0.36
               rx = size * 0.30
@@ -119,7 +117,8 @@ jobs:
 
               return bytes(buf)
 
-          res_root = os.path.join(os.environ["BUILD_DIR"], "app", "src", "main", "res")
+          build_dir = os.environ.get("BUILD_DIR") or "."
+          res_root = os.path.join(build_dir, "app", "src", "main", "res")
           sizes = {
               "mipmap-mdpi": 48,
               "mipmap-hdpi": 72,
